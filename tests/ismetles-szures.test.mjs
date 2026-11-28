@@ -93,4 +93,15 @@ WHY = "Valószínűleg a „valy” alakra gondoltál, de az nem létezik.";
 start(); submit("valy"); submit("valy");
 assert.match($("side-body").textContent, /Lehet, hogy itt csúszott el: Valószínűleg/);
 goHome();
+// első rossz válasz után a tipp mellett „👀 Megnézem a megoldást”: ne ragadjon be, ha nem akar újra próbálkozni (1.21.0)
+WHY = RULE;
+start(); submit("valy");
+const give = [...$("task-actions").querySelectorAll("button")].find(b => /Megnézem a megoldást/.test(b.textContent));
+assert.ok(give, "az első rossz válasz után ott a megoldás gombja");
+give.click();
+assert.equal(round().res.at(-1), 0, "a megoldás megnézése hibás válasznak számít");
+assert.match($("side-body").textContent, /Nézzük meg együtt|Lépésről lépésre/, "jön a magyarázat");
+give.click();
+assert.equal(round().res.length, 1, "a gomb újbóli megnyomása nem rögzít újra");
+goHome();
 console.log("Ismétlés-szűrés: gyakorlókör – rendben.");
