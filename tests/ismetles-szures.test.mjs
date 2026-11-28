@@ -98,6 +98,7 @@ WHY = RULE;
 start(); submit("valy");
 const give = [...$("task-actions").querySelectorAll("button")].find(b => /Megnézem a megoldást/.test(b.textContent));
 assert.ok(give, "az első rossz válasz után ott a megoldás gombja");
+assert.match($("side-body").textContent, /A helyes válasszal léphetsz tovább/, "kiírja, hogyan lehet továbblépni");
 give.click();
 assert.equal(round().res.at(-1), 0, "a megoldás megnézése hibás válasznak számít");
 assert.match($("side-body").textContent, /Nézzük meg együtt|Lépésről lépésre/, "jön a magyarázat");
