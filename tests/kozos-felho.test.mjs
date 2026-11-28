@@ -142,5 +142,14 @@ ok(!server.getAt(`families/${FAM}/apps/matek/users/Anna`) && server.getAt(`famil
   ok(U.state.users.Bence.total === 25, "az üres eszköz letöltötte a valódi eredményt");
 }
 
+// 7) családtag eltávolítása: a tagság és a mutató is lekerül, saját magát nem törölheti senki
+{
+  server.setAt(`families/${FAM}/members/masik@example,com`, true); server.setAt(`memberOf/masik@example,com/${FAM}`, true);
+  const ok1 = await M.cloud.removeMember("Masik@Example.com");
+  ok(ok1 && !server.getAt(`families/${FAM}/members/masik@example,com`) && !server.getAt(`memberOf/masik@example,com`), "eltávolítás: a tagság és a memberOf mutató is lekerült");
+  const ok2 = await M.cloud.removeMember("szulo@example.com");
+  ok(!ok2 && server.getAt(`families/${FAM}/members/szulo@example,com`) === true && /Saját magadat/.test(M.cloud.note), "eltávolítás: saját magát nem törölheti");
+}
+
 console.log(fails ? `\n✗ ${fails} hiba` : "\n✓ Minden teszt rendben");
 process.exit(fails ? 1 : 0);
