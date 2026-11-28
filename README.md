@@ -212,3 +212,7 @@ families/{család}/apps/{cloudApp}/logs | settings | deleted | devices
 - Teszt: `tests/kozos-felho.test.mjs` (két játék ugyanazzal a gyereknévvel, közös PIN, átköltözés régi családkódról, törlés csak a saját ágon).
 - **Első összefésülés (1.19.1):** ha egy játékosnak még nincs közös előzménye a felhővel (például átköltözés után), a több feladatot tartalmazó állás nyer, nem a később módosított. Így egy üres vagy kevesebbet játszott eszköz nem írja felül a valódi eredményeket, akármelyik eszköz hozta létre a családot.
 - **Családtag eltávolítása (1.20.0):** a ⚙️ → ☁️ Felhő fülön (szülői PIN mögött) minden családtag mellett „Eltávolítás” gomb van, megerősítéssel. A tagság (`families/{család}/members`) és a mutató (`memberOf/{e-mail}/{család}`) is törlődik, így az a fiók egyik gyakorlóban sem látja többé a családot. Saját magát senki nem távolíthatja el. A szabályokon nem kellett változtatni.
+
+## Megoldás megnézése az első hiba után (1.21.0)
+
+Az első rossz válasz után a jobb oldalon tipp jelenik meg („Nem egészen… Próbáld újra!”), és a gyerek újra próbálkozhat. Ha nem jut eszébe a válasz, a feladat alatt ott a **„👀 Megnézem a megoldást”** gomb: ez rögtön a lépésenkénti magyarázatra visz, és a feladat hibásnak számít (ugyanúgy, mint a második rossz válasz). Utána a szokásos „🔁 Próbáld ki egy hasonlóval!” jön. Teszt: `tests/ismetles-szures.test.mjs`.
