@@ -218,3 +218,7 @@ families/{család}/apps/{cloudApp}/logs | settings | deleted | devices
 Az első rossz válasz után a jobb oldalon tipp jelenik meg („Nem egészen… Próbáld újra!”), és a gyerek újra próbálkozhat. Ha nem jut eszébe a válasz, a feladat alatt ott a **„👀 Megnézem a megoldást”** gomb: ez rögtön a lépésenkénti magyarázatra visz, és a feladat hibásnak számít (ugyanúgy, mint a második rossz válasz). Utána a szokásos „🔁 Próbáld ki egy hasonlóval!” jön. Teszt: `tests/ismetles-szures.test.mjs`.
 
 **1.21.1:** a tipp fölött ki is írja: „Próbáld újra! A helyes válasszal léphetsz tovább, vagy nézd meg a megoldást a feladat alatti 👀 gombbal.”
+
+## Egyforma betűméret a magyarázatban (1.22.0)
+
+A jobb oldali panel (`.side-body`) minden szövege 20 px: eggyel nagyobb a törzsszövegnél (18 px), és egyforma. Korábban az „A te válaszod” sor (`.yours`) és a „Lehet, hogy itt csúszott el” doboz (`.fb-why`) 15 px-es volt; most öröklik a panel méretét. A visszajelzés címe 24 px, a lépések sorszáma 16 px.
