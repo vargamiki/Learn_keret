@@ -200,7 +200,7 @@ function check() {
   // ha a beírás be van kapcsolva, már az első hibánál jön a magyarázat és a beírás (nincs tipp-újrapróba:
   // a helyes alak megmutatása után az újrapróbának nem lenne értelme)
   if (S.tries === 1 && retypeMode(t) === "off") {
-    $("side-body").innerHTML = `<div class="fb hint"><div class="fb-title">Nem egészen… 🤔</div>Próbáld újra! Itt egy tipp:</div><div class="step" style="padding-left:14px">💡 ${t.hint}</div>${r.feedback || ""}`;
+    $("side-body").innerHTML = `<div class="fb hint"><div class="fb-title">Nem egészen… 🤔</div>Próbáld újra! A helyes válasszal léphetsz tovább, vagy nézd meg a megoldást a feladat alatti 👀 gombbal. Itt egy tipp:</div><div class="step" style="padding-left:14px">💡 ${t.hint}</div>${r.feedback || ""}`;
     if (C.tts) speak("Nem egészen. " + t.hint);
     // ha nem jut eszébe, ne ragadjon be: a megoldás megnézése hibás válasznak számít (mint a második rossz válasz)
     $("task-actions").append(btn("secondary big", GIVE_UP_LABEL, () => { if (S && S.task === t && S.phase === "answer" && !isModalOpen()) explain(S.firstWrong); }));
