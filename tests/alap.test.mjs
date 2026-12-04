@@ -88,7 +88,7 @@ ok(inRange("12-01", "01-06", D("2027-01-03")) && !inRange("2026-12-06", "2026-12
   const FORBID = /bolyg|⛽|planet|Matek|matek|üzemanyag|helyesír|Helyesír|"T\d+"|\.\.\/pack\/|\.\.\/game\//;
   const bad = [];
   ["js/core", "js/shell"].forEach(dir => readdirSync(new URL("../" + dir, import.meta.url)).filter(f => f.endsWith(".js")).forEach(f => {
-    readFileSync(new URL(`../${dir}/${f}`, import.meta.url), "utf8").split("\n").forEach((line, i) => { if (FORBID.test(line.replace(/\/\/.*$/, ""))) bad.push(`${dir}/${f}:${i + 1}`); });
+    readFileSync(new URL(`../${dir}/${f}`, import.meta.url), "utf8").split(/\r?\n/).forEach((line, i) => { if (FORBID.test(line.replace(/\/\/.*$/, ""))) bad.push(`${dir}/${f}:${i + 1}`); });
   }));
   ok(!bad.length, "a js/core és js/shell nem hivatkozik konkrét játékra" + (bad.length ? ": " + bad.slice(0, 6).join(", ") : ""));
 }
