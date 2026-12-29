@@ -161,8 +161,8 @@ export async function openGear(startTab) {
     onClose: () => { C.gearApi = null; refreshAll(); },
   });
 }
-async function deleteUser(name) {
-  const ok = await ask({ title: `${name} törlése`, text: "Biztosan törlöd? Az összes eredménye elvész, és nem állítható vissza.", ok: "Törlöm", cancel: "Mégse" });
+async function deleteUser(name, confirmed) {
+  const ok = confirmed || await ask({ title: `${name} törlése`, text: "Biztosan törlöd? Az összes eredménye elvész, és nem állítható vissza.", ok: "Törlöm", cancel: "Mégse" });
   if (!ok) return false;
   // „Törlés csak itt”: az app játékosát és naplóját törli; a gyerek a közös jegyzékben és az eszközön marad (a ⚙️ Család fülön „Törlés mindenhol”)
   const ts = Date.now();
@@ -224,15 +224,23 @@ async function removeDevice(id, name) {
   const p = store.load(); delete p.devices[id]; store.save(p);
   return C.cloud.removeDevice(id);
 }
-// „Törlés mindenhol”: a gyerek kikerül a közös jegyzékből és az eszközök listájáról; az appokban a haladása megmarad
+// „Törlés mindenhol”: a gyerek kikerül a közös jegyzékből és az eszközök listájáról, és minden app játékosa (haladás, napló) törlődik a felhőből; itt is
 async function deleteKidEverywhere(name) {
   const u = C.state.users[name];
   if (!u || !u.kidId) { toast("Ehhez a játékoshoz még nincs közös gyerek-azonosító."); return false; }
-  const ok = await ask({ title: `${name} törlése mindenhol`, text: "A gyerek kikerül a közös jegyzékből és az összes eszköz listájáról, így egyik játék sem indítja el automatikusan. A haladását ez <b>nem</b> törli: azt játékonként külön lehet (🗑️ Törlés).", ok: "Törlöm mindenhol", cancel: "Mégse" });
+  const ok = await ask({ title: `${name} törlése mindenhol`, text: "A gyerek <b>minden játékból</b> törlődik: a közös jegyzékből, az eszközök listájáról, és minden játék felhős adatai közül az összes eredménye és naplója is. <b>Nem állítható vissza.</b>", ok: "Törlöm mindenhol", cancel: "Mégse" });
   if (!ok) return false;
-  const p = store.load(); P.deleteKidEverywhere(p, u.kidId); store.save(p);
-  await C.cloud.pushProfiles(); enforceDevice(); refreshAll();
-  toast(`✅ ${esc(name)} kikerült a közös jegyzékből`);
+  const kidId = u.kidId;
+  let purged = 0;
+  if (C.cloud.ready) {
+    try { purged = await C.cloud.purgeKid(kidId, name); }
+    catch (e) { toast("A felhőből törlés nem sikerült (nincs net?), semmi nem változott. Próbáld újra."); return false; }
+  }
+  const p = store.load(); P.deleteKidEverywhere(p, kidId); store.save(p);
+  await C.cloud.pushProfiles();
+  await deleteUser(name, true);   // az itteni játékos is (a felhőből már törölve; a törlésjelzés a többi eszközt is eléri)
+  enforceDevice(); refreshAll();
+  toast(`✅ ${esc(name)} törölve mindenhol` + (C.cloud.ready ? ` (${purged} játék)` : " (felhő nélkül csak itt és a jegyzékben)"));
   return true;
 }
 // Mai pontszorzó és témazár (a ⚙️ Beállítások fül „🏆 Napi cél és szorzók” szakaszából)

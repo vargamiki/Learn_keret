@@ -419,6 +419,31 @@ export function createCloud(api) {
     finally { claims--; laterOffline(); }
   }
 
+  // „Törlés mindenhol”: a gyerek játékosa (haladás, napló) minden app ágáról törlődik, törlésjelzéssel (a többi eszköz helyi példánya nem tölti vissza).
+  // A játékost kidId vagy – ha az app még nem párosította – a név (nameKey) alapján találja meg. Visszaadja, hány játékos törlődött; hiba esetén kivételt dob.
+  async function purgeKid(kidId, name) {
+    if (!ready()) return 0;
+    try {
+      await ensureOnline();
+      const fp = famPath(), ts = Date.now(), nk = nameKey(name), up = {};
+      const apps = APP ? ((await withTimeout(fb.get(fb.ref(db, `${fp}/apps`)), STEP_TIMEOUT * 4, "timeout")).val() || {}) : {};
+      const branches = APP ? Object.entries(apps).map(([a, v]) => [`apps/${a}`, v || {}]) : [];
+      if (!APP) { const own = (await withTimeout(fb.get(fb.ref(db, `${fp}/users`)), STEP_TIMEOUT * 2, "timeout")).val(); branches.push(["", { users: own || {} }]); }
+      for (const [rel, br] of branches) {
+        const pre = rel ? rel + "/" : "";
+        for (const [key, u] of Object.entries(br.users || {})) {
+          const nm = (u && u.name) || key;
+          if ((u && u.kidId === kidId) || (!(u && u.kidId) && nameKey(nm) === nk)) {
+            up[`${pre}deleted/${key}`] = { name: nm, ts }; up[`${pre}users/${key}`] = null; up[`${pre}logs/${key}`] = null;
+          }
+        }
+      }
+      const n = Object.keys(up).length / 3;
+      if (n) await op("gyerek törlése", () => { countUp(up); return fb.update(fb.ref(db, fp), up); });
+      return n;
+    } finally { laterOffline(); }
+  }
+
   // ---- Kapcsolódás a mód szerint ----
   function unsubAll() { unsubs.forEach(f => f()); unsubs = []; }
   function connect() {
@@ -640,7 +665,7 @@ export function createCloud(api) {
 
   return {
     init, signIn, signOut, createFamily, addMember, removeMember, members, queue, flush, pushSettings, pushParent, fetchParent, markDeleted, reconnect, status,
-    checkpoint, setMode, fetchLogs, fetchDevices, updateDevice, removeDevice, pushDevice, storageEstimate, pullProfiles, pushProfiles, claimKidName,
+    checkpoint, setMode, fetchLogs, fetchDevices, updateDevice, removeDevice, pushDevice, storageEstimate, pullProfiles, pushProfiles, claimKidName, purgeKid,
     get mode() { return mode(); }, get paused() { return paused; },
     get events() { return events.slice(); }, get pendingCount() { return pending.size; }, get familyCode() { return fam(); },
     get configured() { return configured; }, get user() { return user; }, get member() { return member; }, get ready() { return ready(); }, get note() { return note; }, set note(v) { note = v; },

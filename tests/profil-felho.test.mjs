@@ -159,6 +159,20 @@ const B = await game("helyesiras");
   ok(JSON.stringify(server.getAt(`families/${FAM}/kids`)) === before && (await c.pullProfiles()) === false, "profiles nélkül a jegyzék érintetlen marad");
 }
 
+// 8) a „Törlés mindenhol” felhős törlése: a gyerek játékosa minden app ágáról törlődik (kidId vagy név alapján), a többi gyerek marad
+{
+  const base = `families/${FAM}/apps`;
+  server.setAt(`${base}/matek/users/Zoli`, { name: "Zoli", kidId: "kZZZZZZZZZZZZ" });
+  server.setAt(`${base}/matek/logs/Zoli/1`, { x: 1 });
+  server.setAt(`${base}/helyesiras/users/zoli_`, { name: "Zoli" });   // még párosítatlan: a név egyezik
+  server.setAt(`${base}/helyesiras/users/Mari`, { name: "Mari", kidId: "kMMMMMMMMMMMM" });
+  const n = await A.cloud.purgeKid("kZZZZZZZZZZZZ", "Zoli");
+  ok(n === 2, "két app játékosa törlődik (kidId és név alapján)");
+  ok(!server.getAt(`${base}/matek/users/Zoli`) && !server.getAt(`${base}/matek/logs/Zoli`) && !server.getAt(`${base}/helyesiras/users/zoli_`), "a játékos és a naplója eltűnik a felhőből");
+  ok(server.getAt(`${base}/matek/deleted/Zoli`) && server.getAt(`${base}/helyesiras/deleted/zoli_`), "törlésjelzés marad, hogy a többi eszköz ne töltse vissza");
+  ok(server.getAt(`${base}/helyesiras/users/Mari`), "a másik gyerek érintetlen");
+}
+
 if (fails) { console.log(`\n${fails} hiba`); process.exit(1); }
 console.log("\nMinden teszt rendben.");
 process.exit(0);
