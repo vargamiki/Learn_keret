@@ -149,6 +149,7 @@ function askWhichKid(name, kids) {
     modal((box, close) => {
       box.append(el("h3", null, "👧 Melyik gyerek ez?"));
       box.append(el("p", null, `A(z) <b>${esc(name)}</b> nevű játékos neve nem egyezik egyik ismert gyerekével sem. Hogy a gyerek minden játékban ugyanaz legyen, válaszd ki, ki ő.`));
+      box.append(el("p", "soft small", "⚠️ Vigyázz: a kiválasztott gyerekhez ez a játékos is hozzátartozik, ezért ha később a gyereket a „Törlés mindenhol” gombbal törlöd, ennek a játékosnak a haladása és naplója is törlődik (a törlés előtt a lista megmutatja). Ha nem biztos, hogy ugyanaz a gyerek, válaszd az „Új gyerek” gombot."));
       const list = el("div", "userlist");
       kids.forEach(k => list.append(btn("", esc(k.name), () => { done(k.id); close(); })));
       box.append(list);

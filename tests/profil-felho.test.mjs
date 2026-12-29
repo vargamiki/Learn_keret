@@ -162,12 +162,18 @@ const B = await game("helyesiras");
 // 8) a „Törlés mindenhol” felhős törlése: a gyerek játékosa minden app ágáról törlődik (kidId vagy név alapján), a többi gyerek marad
 {
   const base = `families/${FAM}/apps`;
-  server.setAt(`${base}/matek/users/Zoli`, { name: "Zoli", kidId: "kZZZZZZZZZZZZ" });
+  server.setAt(`${base}/matek/users/Zoli`, { name: "Zoli", kidId: "kZZZZZZZZZZZZ", pts: 40, total: 12 });
   server.setAt(`${base}/matek/logs/Zoli/1`, { x: 1 });
   server.setAt(`${base}/helyesiras/users/zoli_`, { name: "Zoli" });   // még párosítatlan: a név egyezik
   server.setAt(`${base}/helyesiras/users/Mari`, { name: "Mari", kidId: "kMMMMMMMMMMMM" });
-  const n = await A.cloud.purgeKid("kZZZZZZZZZZZZ", "Zoli");
-  ok(n === 2, "két app játékosa törlődik (kidId és név alapján)");
+  server.setAt(`${base}/betu/users/Teszt`, { name: "Teszt", kidId: "kZZZZZZZZZZZZ", pts: 7, total: 3 });   // eltérő név, azonos kidId (a Teszt–Valaki eset)
+  const before = JSON.stringify(server.dump());
+  const list = await A.cloud.purgeKid("kZZZZZZZZZZZZ", "Zoli", { dryRun: true });
+  ok(JSON.stringify(server.dump()) === before, "dryRun: a felhőhöz nem ír");
+  ok(list.length === 3 && list.some(x => x.app === "betu" && x.name === "Teszt" && x.pts === 7 && x.total === 3) && list.some(x => x.app === "matek" && x.pts === 40 && x.total === 12), "dryRun: felsorolja az eltérő nevű, azonos kidId-jű játékost is (app, név, pont, feladat)");
+  ok(!list.some(x => x.name === "Mari"), "dryRun: a másik gyerek nincs a listán");
+  const n = (await A.cloud.purgeKid("kZZZZZZZZZZZZ", "Zoli")).length;
+  ok(n === 3, "három app játékosa törlődik (kidId és név alapján)");
   ok(!server.getAt(`${base}/matek/users/Zoli`) && !server.getAt(`${base}/matek/logs/Zoli`) && !server.getAt(`${base}/helyesiras/users/zoli_`), "a játékos és a naplója eltűnik a felhőből");
   ok(server.getAt(`${base}/matek/deleted/Zoli`) && server.getAt(`${base}/helyesiras/deleted/zoli_`), "törlésjelzés marad, hogy a többi eszköz ne töltse vissza");
   ok(server.getAt(`${base}/helyesiras/users/Mari`), "a másik gyerek érintetlen");
@@ -184,6 +190,24 @@ const B = await game("helyesiras");
   });
   await c2.init(); await waitReady(c2); await c2.pullProfiles();
   ok(seen2.length >= 1, "friss gyorsítótárnál is meghívódik az onProfiles az első letöltés után");
+}
+
+// 10) élő mód, két app közös gyorsítótárral: az egyik átnevez, a másik appot akkor is értesíteni kell, ha a gyorsítótár már az új nevet tartalmazza
+{
+  const X = await game("elo_x", { mode: "live" });
+  { const p = X.profiles.load(); const k = P.addKid(p, "Bence"); P.setDevice(p, X.dev.id, { kids: [k] }); X.profiles.save(p); X.kid = k; }
+  await X.cloud.pushProfiles();
+  const seenY = [];
+  const Ydev = createDevice("p_elo_y"); await Ydev.ready; Ydev.setSyncMode("live");
+  const Y = createCloud({   // ugyanaz a gyorsítótár (X.profiles), mint a valódi appoknál: azonos eredet, azonos localStorage
+    app: "elo_y", state: () => X.state, persist: () => {}, refresh: () => {}, normUser: u => migrateUser(E.normUser(u), X.state), device: Ydev, storeKey: "p_elo_y",
+    onDevice: () => {}, firebase: fakeFirebase(server, "szulo@example.com").load, profiles: X.profiles, onProfiles: p => seenY.push(p),
+  });
+  await Y.init(); await waitReady(Y); await sleep(50);
+  const before = seenY.length;
+  const p = X.profiles.load(); P.renameKid(p, X.kid, "Benedek"); X.profiles.save(p); await X.cloud.pushProfiles();   // az X írja a közös gyorsítótárat és a felhőt
+  for (let i = 0; i < 50 && seenY.length === before; i++) await sleep(20);
+  ok(seenY.length > before && seenY[seenY.length - 1].kids[X.kid].name === "Benedek", "élő módban a követő app is megkapja az átnevezést, ha a gyorsítótár már friss");
 }
 
 if (fails) { console.log(`\n${fails} hiba`); process.exit(1); }

@@ -228,12 +228,20 @@ async function removeDevice(id, name) {
 async function deleteKidEverywhere(name) {
   const u = C.state.users[name];
   if (!u || !u.kidId) { toast("Ehhez a játékoshoz még nincs közös gyerek-azonosító."); return false; }
-  const ok = await ask({ title: `${name} törlése mindenhol`, text: "A gyerek <b>minden játékból</b> törlődik: a közös jegyzékből, az eszközök listájáról, és minden játék felhős adatai közül az összes eredménye és naplója is. <b>Nem állítható vissza.</b>", ok: "Törlöm mindenhol", cancel: "Mégse" });
-  if (!ok) return false;
   const kidId = u.kidId;
+  // előbb csak gyűjtünk: a megerősítő ablak felsorolja, melyik játék melyik játékosa (pont, feladat) törlődik – a név eltérhet, a kidId egyezik
+  let list = [];
+  if (C.cloud.ready) {
+    try { list = await C.cloud.purgeKid(kidId, name, { dryRun: true }); }
+    catch (e) { toast("A felhőből nem sikerült lekérdezni, mi törlődne (nincs net?), semmi nem változott. Próbáld újra."); return false; }
+  }
+  const rows = (list.length ? list : [{ app: "ez az eszköz", name, pts: u.pts, total: u.total }])
+    .map(x => `<li>${esc(x.app || "ez a játék")}: <b>${esc(x.name)}</b> (${x.pts} pont, ${x.total} feladat)</li>`).join("");
+  const ok = await ask({ title: `${name} törlése mindenhol`, text: `A gyerek <b>minden játékból</b> törlődik: a közös jegyzékből, az eszközök listájáról, és minden játék felhős adatai közül az összes eredménye és naplója is. Ezek a játékosok törlődnek:<ul>${rows}</ul><b>Nem állítható vissza.</b>`, ok: "Törlöm mindenhol", cancel: "Mégse" });
+  if (!ok) return false;
   let purged = 0;
   if (C.cloud.ready) {
-    try { purged = await C.cloud.purgeKid(kidId, name); }
+    try { purged = (await C.cloud.purgeKid(kidId, name)).length; }
     catch (e) { toast("A felhőből törlés nem sikerült (nincs net?), semmi nem változott. Próbáld újra."); return false; }
   }
   const p = store.load(); P.deleteKidEverywhere(p, kidId); store.save(p);

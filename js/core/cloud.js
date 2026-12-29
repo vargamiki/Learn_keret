@@ -358,7 +358,7 @@ export function createCloud(api) {
   // ---- Közös gyerekjegyzék (families/{fam}/kids · devices · kidNames): családszintű, nem az app ágán ----
   // A helyi gyorsítótárral időbélyeg szerint összefésüljük; ami helyben újabb vagy hiányzik a felhőből, feltöltjük.
   let remoteProf = null;   // a felhő utolsó ismert állapota (a részleges feltöltéshez)
-  let profSeen = false;    // az első letöltés után mindig szólunk az appnak (a gyorsítótár közös az appok között, így „nem változott” is lehet új az appnak)
+  let profNotified = null; // az appnak utoljára átadott jegyzék (stable); a gyorsítótár közös az appok között, így „a gyorsítótárhoz képest nem változott” még lehet új az appnak
   let claims = 0;          // folyamatban lévő névfoglalások: közben a letöltés nem tölt fel (különben a vesztes gyerek felülírhatná a nyertest)
   const profRaw = { kids: undefined, devices: undefined, kidNames: undefined };
   function applyProfiles(raw) {
@@ -368,7 +368,8 @@ export function createCloud(api) {
     merged.migrated = local.migrated;   // a migráció ténye csak helyi (appnként/eszközönként fut)
     const changed = stable(merged) !== stable(local);
     if (changed) api.profiles.save(merged);
-    if ((changed || !profSeen) && api.onProfiles) { profSeen = true; api.onProfiles(merged); }
+    const sig = stable(merged);
+    if (sig !== profNotified && api.onProfiles) { profNotified = sig; api.onProfiles(merged); }
     if (!claims && stable(profilesUp(merged)) !== "{}") pushProfiles();
     return changed;
   }
@@ -422,12 +423,13 @@ export function createCloud(api) {
   }
 
   // „Törlés mindenhol”: a gyerek játékosa (haladás, napló) minden app ágáról törlődik, törlésjelzéssel (a többi eszköz helyi példánya nem tölti vissza).
-  // A játékost kidId vagy – ha az app még nem párosította – a név (nameKey) alapján találja meg. Visszaadja, hány játékos törlődött; hiba esetén kivételt dob.
-  async function purgeKid(kidId, name) {
-    if (!ready()) return 0;
+  // A játékost kidId vagy – ha az app még nem párosította – a név (nameKey) alapján találja meg. Visszaadja az érintett játékosok listáját
+  // ({ app, name, pts, total }); hiba esetén kivételt dob. dryRun: csak gyűjt, a felhőhöz nem ír (a megerősítő ablak ebből sorol).
+  async function purgeKid(kidId, name, { dryRun = false } = {}) {
+    if (!ready()) return [];
     try {
       await ensureOnline();
-      const fp = famPath(), ts = Date.now(), nk = nameKey(name), up = {};
+      const fp = famPath(), ts = Date.now(), nk = nameKey(name), up = {}, found = [];
       const apps = APP ? ((await withTimeout(fb.get(fb.ref(db, `${fp}/apps`)), STEP_TIMEOUT * 4, "timeout")).val() || {}) : {};
       const branches = APP ? Object.entries(apps).map(([a, v]) => [`apps/${a}`, v || {}]) : [];
       if (!APP) { const own = (await withTimeout(fb.get(fb.ref(db, `${fp}/users`)), STEP_TIMEOUT * 2, "timeout")).val(); branches.push(["", { users: own || {} }]); }
@@ -437,12 +439,12 @@ export function createCloud(api) {
           const nm = (u && u.name) || key;
           if ((u && u.kidId === kidId) || (!(u && u.kidId) && nameKey(nm) === nk)) {
             up[`${pre}deleted/${key}`] = { name: nm, ts }; up[`${pre}users/${key}`] = null; up[`${pre}logs/${key}`] = null;
+            found.push({ app: rel ? rel.slice(5) : "", name: nm, pts: Number(u && u.pts) || 0, total: Number(u && u.total) || 0 });
           }
         }
       }
-      const n = Object.keys(up).length / 3;
-      if (n) await op("gyerek törlése", () => { countUp(up); return fb.update(fb.ref(db, fp), up); });
-      return n;
+      if (found.length && !dryRun) await op("gyerek törlése", () => { countUp(up); return fb.update(fb.ref(db, fp), up); });
+      return found;
     } finally { laterOffline(); }
   }
 
