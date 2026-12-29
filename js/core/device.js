@@ -2,6 +2,8 @@
 // Játékfüggetlen. Az adatok a böngészőben vannak (localStorage, tartalékként IndexedDB), a felhőbe
 // a cloud.js tölti fel a devices/{id} ágra.
 
+import { DEVICE_KEY, adoptDeviceId } from "./profiles.js";
+
 const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, "0")).join("");
 export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
@@ -36,20 +38,28 @@ function idb(mode, key, val) {
 export function createDevice(prefix, { defaultMode = "task" } = {}) {
   const KEY = prefix + "_device";
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
+  // Közös eszközazonosító (learn_device): az appok egy eredeten futnak, ezért ugyanaz az eszköz mindenhol ugyanaz.
+  // Ha még nincs, az első app régi azonosítója lesz a közös (a többi app régi rekordja a felhőben érintetlen marad).
+  const loadShared = () => { try { const s = JSON.parse(localStorage.getItem(DEVICE_KEY) || "null"); return s && typeof s.id === "string" ? s.id : null; } catch { return null; } };
   let d = load();
+  const sharedId = loadShared();
   const fresh = !d || !d.id;
   if (fresh) d = { id: "d" + rnd(6), name: guessName(), firstSeen: Date.now() };
+  if (sharedId) d.id = sharedId;
   d.syncMode = d.syncMode || defaultMode;
   d.traffic = d.traffic || {};
   let idbDone = false;
   const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* privát mód */ }
-    if (!idbDone) { idbDone = true; idb("readwrite", KEY, d.id); }
+    try { localStorage.setItem(KEY, JSON.stringify(d)); localStorage.setItem(DEVICE_KEY, JSON.stringify({ id: d.id })); } catch { /* privát mód */ }
+    if (!idbDone) { idbDone = true; idb("readwrite", KEY, d.id); idb("readwrite", DEVICE_KEY, d.id); }
   };
 
   // Indításkor: ha a localStorage üres volt, de az IndexedDB-ben van azonosító, azt használjuk
   const ready = (async () => {
-    if (fresh) { const old = await idb("readonly", KEY); if (old && typeof old === "string") d.id = old; }
+    if (fresh && !sharedId) {   // a közös IndexedDB-azonosító előbbre való, mint az app régi tartaléka
+      const old = await idb("readonly", DEVICE_KEY) || await idb("readonly", KEY);
+      if (old && typeof old === "string") d.id = adoptDeviceId({ shared: old }).id;
+    }
     save();
   })();
 

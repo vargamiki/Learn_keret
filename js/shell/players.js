@@ -8,8 +8,9 @@ import { C, G, cur, prefs, persist, save, saveUser, saveFamily, applyPrefs, rewa
 import { refreshAll, renderTop, renderHome } from "./home.js";
 import { parentTabs } from "./parent-tabs.js";
 import { renderCloudInto } from "./cloud-ui.js";
-import { newUser } from "./user.js";
 import { exportState } from "./local-save-ui.js";
+import * as P from "../core/profiles.js";
+import { store, deviceKids, playerIsKid, setDeviceKidIds, setDeviceName, addPlayer, registerKid, ensureDevicePlayers, maybeMigrate, onProfilesRemote } from "./profile-sync.js";
 
 // ---------- Új játékos, váltás ----------
 // first: az első játékos (nem zárható be); after: visszahívás mentés után (pl. a Család fül frissítése)
@@ -27,10 +28,10 @@ export function newPlayer(first = false, after = null) {
       const name = inp.value.trim().replace(/[.$#\[\]\/]/g, "");
       if (!name) return toast("Írd be a neved!");
       if (C.state.users[name]) return toast("Ilyen nevű játékos már van.");
-      const nu = newUser(name, av, C.pack); nu.prefs = { ...(C.state.settings.childDefaults || {}) }; nu.id = g.migrate.newId();
-      C.state.users[name] = g.migrate.user(nu, C.state); C.state.current = name; delete C.state.deleted[name];
+      // a gyerek a közös jegyzékbe kerül (vagy a már ott lévő ugyanilyen nevűhöz kapcsolódik), így minden appban ugyanaz
+      const nu = addPlayer(name, av, registerKid(name)); C.state.current = name;
       // ha ehhez az eszközhöz már meg van adva, ki játszik rajta, az új játékos is ide kerül
-      if (C.device.kids) { C.device.setKids([...C.device.kids, nu.id]); C.cloud.pushDevice(true); }
+      const ks = deviceKids(); if (ks) setDeviceKidIds(C.device.id, [...ks.map(k => k.id), nu.kidId]);
       save(); close(); applyPrefs(); refreshAll(); if (after) after();
     };
     inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
@@ -48,31 +49,39 @@ export function switchPlayer() {
     box.append(list);
     const row = el("div", "mbtns");
     // ha az eszközhöz meg van adva, ki játszik rajta, új játékost csak a szülő vehet fel (⚙️ Család)
-    if (!C.device.kids) row.append(btn("secondary", "➕ Új játékos", () => { close(); newPlayer(); }));
+    if (!deviceKids()) row.append(btn("secondary", "➕ Új játékos", () => { close(); newPlayer(); }));
     row.append(btn("primary", "Bezár", () => close()));
     box.append(row);
   });
 }
 
 // ---------- Eszköz: ki játszik ezen az eszközön? ----------
-// device.kids: a gyerekek belső azonosítói (u.id); null = nincs megadva, mindenki játszhat
+// Az eszköz gyerekei a közös jegyzékből jönnek (kidId); null = nincs megadva, mindenki játszhat
 export function allowedUsers() {
-  const all = Object.values(C.state.users), k = C.device && C.device.kids;
+  const all = Object.values(C.state.users), k = C.device && deviceKids();
   if (!k) return all;
-  const a = all.filter(u => k.includes(u.id));
+  const a = all.filter(u => playerIsKid(u, k));
   return a.length ? a : all;   // ha a hozzárendelt gyerekek közben törlődtek, ne zárjuk ki az összeset
 }
-export const userLocked = () => !!(C.device && C.device.kids) && allowedUsers().length <= 1 && Object.keys(C.state.users).length > 1;
+export const userLocked = () => !!(C.device && deviceKids()) && allowedUsers().length <= 1 && Object.keys(C.state.users).length > 1;
 export function enforceDevice() {
   const a = allowedUsers();
   if (a.length && !a.some(u => u.name === C.state.current)) { C.state.current = a[0].name; persist(); applyPrefs(); }
 }
 let deviceAsked = false;
+// Előbb a migráció (a meglévő játékosok bekerülnek a közös jegyzékbe), utána a „ki játszik ezen az eszközön?”
 export function maybeAskDevice() {
-  if (deviceAsked || C.device.kids || !C.cloud.settled || isModalOpen() || !$("scr-home").classList.contains("on")) return;
-  const us = Object.values(C.state.users);
+  maybeMigrate(requirePin).then(ok => {
+    if (!ok) return;
+    if (ensureDevicePlayers()) { enforceDevice(); refreshAll(); }
+    askDeviceIfNeeded();
+  });
+}
+function askDeviceIfNeeded() {
+  if (deviceAsked || deviceKids() || !C.cloud.settled || isModalOpen() || !$("scr-home").classList.contains("on")) return;
+  const us = Object.values(C.state.users).filter(u => u.kidId);   // kidId nélkül (üres „Valaki”) nem választható
   if (!us.length) return;
-  if (us.length === 1) { C.device.setKids([us[0].id]); C.cloud.pushDevice(true); return; }
+  if (us.length === 1) { setDeviceKidIds(C.device.id, [us[0].kidId]); return; }
   deviceAsked = true;
   askDeviceKids();
 }
@@ -81,7 +90,7 @@ function askDeviceKids() {
     box.append(el("h3", null, "📱 Ki játszik ezen az eszközön?"));
     box.append(el("p", null, `Eszköz: <b>${esc(C.device.name)}</b>`), el("p", "soft small", "Ha egy gyereket jelölsz be, a játék automatikusan őt indítja. Ha többet, csak közülük lehet választani. Később a ⚙️ → Család fülön módosíthatod."));
     const list = el("div", "kidchecks");
-    Object.values(C.state.users).forEach(u => list.append(el("label", "kidcheck", `<input type="checkbox" value="${esc(u.id)}"> <span style="font-size:24px">${u.avatar}</span> ${esc(u.name)}`)));
+    Object.values(C.state.users).filter(u => u.kidId).forEach(u => list.append(el("label", "kidcheck", `<input type="checkbox" value="${esc(u.kidId)}"> <span style="font-size:24px">${u.avatar}</span> ${esc(u.name)}`)));
     box.append(list);
     const row = el("div", "mbtns");
     row.append(btn("secondary", "Később", () => close()));
@@ -91,7 +100,7 @@ function askDeviceKids() {
       if (!ids.length) return toast("Jelölj be legalább egy gyereket – vagy válaszd a Később gombot.");
       close();
       if (!(await requirePin())) return;
-      C.device.setKids(ids); C.cloud.pushDevice(true); enforceDevice(); refreshAll();
+      setDeviceKidIds(C.device.id, ids); enforceDevice(); refreshAll();
       toast("✅ Elmentve – ezen az eszközön: " + allowedUsers().map(u => esc(u.name)).join(", "));
     }));
     box.append(row);
@@ -101,12 +110,11 @@ export function onUserClick() {
   if (userLocked()) return toast(`📱 Ezen az eszközön <b>${esc(cur().name)}</b> játszik. A szülő a ⚙️ → Család fülön módosíthatja.`, 4000);
   switchPlayer();
 }
-// A felhőből jött eszköz-adat: a szülő egy másik eszközön módosíthatta ennek az eszköznek a nevét vagy a hozzárendelést
-export function onDeviceRemote(rec) {
-  let ch = false;
-  if ((rec.kidsUpd || 0) > C.device.kidsUpd) { C.device.setKids(rec.kids ? (Array.isArray(rec.kids) ? rec.kids : Object.values(rec.kids)) : null, rec.kidsUpd); ch = true; }
-  if ((rec.nameUpd || 0) > C.device.nameUpd && rec.name) C.device.setName(rec.name, rec.nameUpd);
-  if (ch) { enforceDevice(); refreshAll(); }
+// A felhőből jött közös jegyzék: a szülő egy másik eszközön módosíthatta ennek az eszköznek a nevét vagy a hozzárendelést,
+// vagy átnevezhetett egy gyereket
+export function onProfiles() {
+  onProfilesRemote();
+  enforceDevice(); refreshAll();
 }
 
 // ---------- Szülői PIN ----------
@@ -156,9 +164,9 @@ export async function openGear(startTab) {
 async function deleteUser(name) {
   const ok = await ask({ title: `${name} törlése`, text: "Biztosan törlöd? Az összes eredménye elvész, és nem állítható vissza.", ok: "Törlöm", cancel: "Mégse" });
   if (!ok) return false;
-  const ts = Date.now(), id = C.state.users[name] && C.state.users[name].id;
+  // „Törlés csak itt”: az app játékosát és naplóját törli; a gyerek a közös jegyzékben és az eszközön marad (a ⚙️ Család fülön „Törlés mindenhol”)
+  const ts = Date.now();
   C.state.deleted[name] = ts; delete C.state.users[name]; C.cloud.markDeleted(name, ts);
-  if (C.device.kids && id) { const rest = C.device.kids.filter(x => x !== id); C.device.setKids(rest.length ? rest : null); C.cloud.pushDevice(true); }
   if (C.state.current === name) C.state.current = Object.keys(C.state.users)[0] || "";
   persist(); renderTop(); if ($("scr-home").classList.contains("on")) renderHome();
   if (!C.state.current) newPlayer(true);
@@ -177,34 +185,55 @@ async function renameUser(old) {
   C.state.deleted[old] = ts; delete C.state.deleted[nu];
   if (C.state.current === old) C.state.current = nu;
   C.cloud.markDeleted(old, ts); persist(); C.cloud.queue(nu); refreshAll();
+  // a közös jegyzékben is: minden app a következő szinkronnál átveszi
+  if (u.kidId) { const p = store.load(); if (P.renameKid(p, u.kidId, nu, ts)) { store.save(p); C.cloud.pushProfiles(); } }
   toast(`✅ Átnevezve: ${esc(nu)}`);
   return true;
 }
-// Eszközlista a Család és a Felhő fülhöz (a felhőből, kiegészítve ennek az eszköznek a helyi adataival)
+// Eszközlista a Család és a Felhő fülhöz: a közös jegyzék (név, hozzárendelt gyerekek) + az app felhőága (forgalom, mód, utoljára látva)
 async function devicesList() {
-  const D = C.device, remote = C.cloud.ready ? await C.cloud.fetchDevices() : null;
-  const list = Object.entries(remote || {}).map(([id, r]) => ({ id, name: r.name || r.model || id, model: r.model || "", lastSeen: r.lastSeen || 0, kids: r.kids ? (Array.isArray(r.kids) ? r.kids : Object.values(r.kids)) : null, syncMode: r.syncMode || "", traffic: r.traffic || {}, me: id === D.id }));
-  const mine = { id: D.id, name: D.name, model: guessName(), lastSeen: Date.now(), kids: D.kids, syncMode: D.syncMode, traffic: D.allTraffic, me: true };
-  const i = list.findIndex(d => d.me);
-  if (i >= 0) list[i] = { ...list[i], ...mine }; else list.unshift(mine);
+  const D = C.device;
+  if (C.cloud.ready) { try { await C.cloud.pullProfiles(); } catch { /* a helyi gyorsítótárból dolgozunk */ } }
+  const remote = C.cloud.ready ? await C.cloud.fetchDevices() : null, pr = store.load();
+  const ids = new Set([...Object.keys(remote || {}), ...Object.keys(pr.devices), D.id]);
+  const list = [...ids].map(id => {
+    const r = (remote || {})[id] || {}, s = pr.devices[id], ks = P.kidsOfDevice(pr, id), me = id === D.id;
+    return { id, name: (s && s.name) || (me ? D.name : "") || r.name || r.model || id, model: me ? guessName() : r.model || "", lastSeen: me ? Date.now() : r.lastSeen || 0,
+      kids: ks && ks.length ? ks.map(k => k.id) : null, syncMode: me ? D.syncMode : r.syncMode || "", traffic: me ? D.allTraffic : r.traffic || {}, me };
+  });
   list.sort((a, b) => (b.me - a.me) || (b.lastSeen - a.lastSeen));
   return { list, fromCloud: !!remote };
 }
+// kids: kidId lista
 function setDeviceKids(id, kids) {
-  const k = kids && kids.length ? [...new Set(kids)] : null, ts = Date.now();
-  if (id === C.device.id) { C.device.setKids(k, ts); enforceDevice(); refreshAll(); }
-  return C.cloud.updateDevice(id, { kids: k, kidsUpd: ts });
+  const k = kids && kids.length ? [...new Set(kids)] : [];
+  const pr = setDeviceKidIds(id, k);
+  if (id === C.device.id) { enforceDevice(); refreshAll(); }
+  return pr;
 }
 function renameDevice(id, name) {
   const n = String(name || "").trim().slice(0, 40), ts = Date.now();
   if (!n) return Promise.resolve(false);
   if (id === C.device.id) C.device.setName(n, ts);
-  return C.cloud.updateDevice(id, { name: n, nameUpd: ts });
+  return Promise.all([setDeviceName(id, n, ts), C.cloud.updateDevice(id, { name: n, nameUpd: ts })]).then(r => r.every(Boolean));
 }
 async function removeDevice(id, name) {
   if (id === C.device.id) return false;
   const ok = await ask({ title: "Eszköz törlése", text: `Törlöd a listából: <b>${esc(name)}</b>? Ha az eszközön újra megnyitják a játékot, új eszközként jelenik meg.`, ok: "Törlöm" });
-  return ok ? C.cloud.removeDevice(id) : false;
+  if (!ok) return false;
+  const p = store.load(); delete p.devices[id]; store.save(p);
+  return C.cloud.removeDevice(id);
+}
+// „Törlés mindenhol”: a gyerek kikerül a közös jegyzékből és az eszközök listájáról; az appokban a haladása megmarad
+async function deleteKidEverywhere(name) {
+  const u = C.state.users[name];
+  if (!u || !u.kidId) { toast("Ehhez a játékoshoz még nincs közös gyerek-azonosító."); return false; }
+  const ok = await ask({ title: `${name} törlése mindenhol`, text: "A gyerek kikerül a közös jegyzékből és az összes eszköz listájáról, így egyik játék sem indítja el automatikusan. A haladását ez <b>nem</b> törli: azt játékonként külön lehet (🗑️ Törlés).", ok: "Törlöm mindenhol", cancel: "Mégse" });
+  if (!ok) return false;
+  const p = store.load(); P.deleteKidEverywhere(p, u.kidId); store.save(p);
+  await C.cloud.pushProfiles(); enforceDevice(); refreshAll();
+  toast(`✅ ${esc(name)} kikerült a közös jegyzékből`);
+  return true;
 }
 // Mai pontszorzó és témazár (a ⚙️ Beállítások fül „🏆 Napi cél és szorzók” szakaszából)
 function setTodayMult(u, v) { setMult(u, v); saveUser(u); }
@@ -216,7 +245,7 @@ function setBlocked(u, topics) {
 // A fülek ezen keresztül érik el az adatokat és a műveleteket (így a parent-tabs.js nem függ a többi modultól)
 export const app = {
   get state() { return C.state; }, get cloud() { return C.cloud; }, get device() { return C.device; }, get pack() { return C.pack; }, get game() { return C.game; }, get defs() { return C.defs; },
-  saveUser, saveFamily, deleteUser, renameUser, setNewPin, prefs,
+  saveUser, saveFamily, deleteUser, deleteKidEverywhere, renameUser, setNewPin, prefs,
   newPlayer: after => newPlayer(false, after),
   renderCloudInto: box => renderCloudInto(box),
   fetchLogs: name => C.cloud.fetchLogs(name),

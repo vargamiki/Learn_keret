@@ -103,6 +103,16 @@ export function deviceKidsToKidIds(userIds, players) {
   return (userIds || []).map(id => byId.get(id)?.kidId).filter(Boolean);
 }
 
+// Két app egyszerre vetette magnak ugyanazt a nevet, és a kidNames-tranzakciót a másik nyerte: a helyi (még fel nem küldött)
+// gyerek helyett a nyertes azonosítót használjuk. A hívó a feltöltés (pushProfiles) ELŐTT hívja.
+export function replaceKid(p, oldId, newId) {
+  if (!oldId || !newId || oldId === newId || !p.kids[oldId]) return false;
+  for (const d of Object.values(p.devices)) if (d.kids.includes(oldId)) d.kids = [...new Set(d.kids.map(x => x === oldId ? newId : x))];
+  for (const [key, id] of Object.entries(p.kidNames)) if (id === oldId) delete p.kidNames[key];
+  delete p.kids[oldId];
+  return true;
+}
+
 // ---- az app játékosai és a jegyzék ----
 // Üres „Valaki”: az új app alapértelmezett játékosa, amelyik még semmit nem csinált (0 feladat, nincs napló, alapértelmezett avatar)
 export function isEmptyPlaceholder(u, { defaultAvatar } = {}) {

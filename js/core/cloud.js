@@ -17,6 +17,7 @@
 import { diff, merge, apply, stable, bytes, clone } from "./syncdiff.js";
 import { guessName, monthKey } from "./device.js";
 import { makeRetry } from "./retry.js";
+import { normProfiles, mergeProfiles, nameKey } from "./profiles.js";
 
 const FB_BASE = "https://www.gstatic.com/firebasejs/13.2.0/";
 const PUSH_DELAY = 1500;      // feladat után ennyi várakozással küldünk (ha gyorsan jön a következő válasz, egyben megy)
@@ -63,7 +64,8 @@ function errText(e) {
 }
 
 export function createCloud(api) {
-  // api: { config (Firebase-beállítás), app (felhőág neve, pl. "matek"), state(), persist(), refresh(), onStatus(status), normUser(u), device, storeKey, onDevice(rec) }
+  // api: { config (Firebase-beállítás), app (felhőág neve, pl. "matek"), state(), persist(), refresh(), onStatus(status), normUser(u), device, storeKey, onDevice(rec),
+  //        profiles ({ load(), save(p) } a közös gyerekjegyzék helyi gyorsítótára; nélküle nincs közös jegyzék-szinkron), onProfiles(p) }
   const FIREBASE_CONFIG = api.config || {};
   const dev = api.device;
   let fb = null, db = null, fa = null, auth = null, user = null, member = false, note = "", authKnown = false;
@@ -353,6 +355,69 @@ export function createCloud(api) {
     remoteDev = rec || null;
     if (rec && api.onDevice) api.onDevice(rec);
   }
+  // ---- Közös gyerekjegyzék (families/{fam}/kids · devices · kidNames): családszintű, nem az app ágán ----
+  // A helyi gyorsítótárral időbélyeg szerint összefésüljük; ami helyben újabb vagy hiányzik a felhőből, feltöltjük.
+  let remoteProf = null;   // a felhő utolsó ismert állapota (a részleges feltöltéshez)
+  let claims = 0;          // folyamatban lévő névfoglalások: közben a letöltés nem tölt fel (különben a vesztes gyerek felülírhatná a nyertest)
+  const profRaw = { kids: undefined, devices: undefined, kidNames: undefined };
+  function applyProfiles(raw) {
+    if (!api.profiles) return false;
+    remoteProf = normProfiles(raw);
+    const local = api.profiles.load(), merged = mergeProfiles(local, remoteProf);
+    merged.migrated = local.migrated;   // a migráció ténye csak helyi (appnként/eszközönként fut)
+    const changed = stable(merged) !== stable(local);
+    if (changed) { api.profiles.save(merged); if (api.onProfiles) api.onProfiles(merged); }
+    if (!claims && stable(profilesUp(merged)) !== "{}") pushProfiles();
+    return changed;
+  }
+  // a feltöltendő útvonalak: ami a felhőben nincs, vagy más
+  function profilesUp(p) {
+    const up = {}, R = remoteProf || normProfiles(null);
+    for (const [id, k] of Object.entries(p.kids)) if (stable(k) !== stable(R.kids[id] ?? null)) up[`kids/${id}`] = clean(k);
+    for (const [id, d] of Object.entries(p.devices)) if (stable(clean(d)) !== stable(clean(R.devices[id] ?? null))) up[`devices/${id}`] = clean(d);
+    // a már lefoglalt nevet nem írjuk felül: a foglalás egyetlen módja a claimKidName tranzakciója
+    for (const [key, id] of Object.entries(p.kidNames)) if (R.kidNames[key] === undefined) up[`kidNames/${key}`] = id;
+    for (const key of Object.keys(R.kidNames)) if (!(key in p.kidNames) && !up[`kidNames/${key}`]) {
+      const id = R.kidNames[key], k = p.kids[id] || R.kids[id];
+      if (k && (k.deleted || nameKey(k.name) !== key)) up[`kidNames/${key}`] = null;   // törölt vagy átnevezett gyerek régi neve felszabadul
+    }
+    return up;
+  }
+  async function pullProfiles() {
+    if (!ready() || !api.profiles) return false;
+    const fp = famPath(), get = p => withTimeout(fb.get(fb.ref(db, p)), STEP_TIMEOUT * 2, "timeout").then(s => s.val());
+    const [kids, devices, kidNames] = await Promise.all([get(`${fp}/kids`), get(`${fp}/devices`), get(`${fp}/kidNames`)]);
+    countDown({ kids, devices, kidNames });
+    Object.assign(profRaw, { kids, devices, kidNames });
+    return applyProfiles(profRaw);
+  }
+  function pushProfiles() {
+    if (!ready() || !api.profiles) return Promise.resolve(false);
+    const up = profilesUp(api.profiles.load());
+    if (!Object.keys(up).length) return Promise.resolve(true);
+    return op("gyerekjegyzék", () => { countUp(up); return fb.update(fb.ref(db, famPath()), up); })
+      .then(() => {
+        const R = remoteProf || normProfiles(null);
+        for (const [path, v] of Object.entries(up)) {
+          const [kind, key] = path.split("/");
+          if (kind === "kidNames") { if (v === null) delete R.kidNames[key]; else R.kidNames[key] = v; } else R[kind][key] = normProfiles({ [kind]: { [key]: v } })[kind][key];
+        }
+        remoteProf = R; return true;
+      }, () => false);
+  }
+  // Egy név = egy gyerek: a kidNames/{név} tranzakcióval, így két app egyszerre sem hoz létre kettőt.
+  // Visszaadja a nyertes kidId-t (a sajátunkat, ha mi nyertünk); felhő nélkül a sajátunkat.
+  async function claimKidName(name, kidId) {
+    if (!ready() || !api.profiles || !fb.runTransaction) return kidId;
+    claims++;   // szinkron, az első await előtt: a foglalás indulása és a hívó mentése között nem futhat le letöltés-feltöltés
+    try {
+      await ensureOnline();
+      const r = await withTimeout(fb.runTransaction(fb.ref(db, `${famPath()}/kidNames/${nameKey(name)}`), cur => cur || kidId), STEP_TIMEOUT * 2, "timeout");
+      const v = r && r.snapshot ? r.snapshot.val() : null;
+      return typeof v === "string" && v ? v : kidId;
+    } catch (e) { log("⛔", "Gyerek nevének lefoglalása: " + errText(e), true); return kidId; }
+    finally { claims--; laterOffline(); }
+  }
 
   // ---- Kapcsolódás a mód szerint ----
   function unsubAll() { unsubs.forEach(f => f()); unsubs = []; }
@@ -372,6 +437,7 @@ export function createCloud(api) {
     unsubs.push(fb.onValue(ref("deleted"), s => { const v = s.val(); sizes.deleted = countDown(v); applyDeleted(v); }, onErr("Törlések olvasása")));
     let devFirst = true;
     unsubs.push(fb.onValue(ref(`devices/${dev.id}`), s => { applyDevice(s.val()); if (devFirst) { devFirst = false; pushDevice(true); } }, onErr("Eszköz olvasása")));
+    if (api.profiles) ["kids", "devices", "kidNames"].forEach(k => unsubs.push(fb.onValue(fb.ref(db, `${fp}/${k}`), s => { const v = s.val(); countDown(v); profRaw[k] = v; applyProfiles(profRaw); }, onErr("Gyerekjegyzék olvasása"))));
     unsubs.push(fb.onValue(ref("users"), s => {
       const remote = s.val() || {};
       // forgalom: csak a változott játékosokat számoljuk (a Firebase is csak a változást küldi)
@@ -399,6 +465,7 @@ export function createCloud(api) {
       dev.count("sync");
       applyParent(parent); applySettings(settings); applyDeleted(deleted); applyDevice(device);
       const changed = applyUsers(users);
+      try { await pullProfiles(); } catch (e) { log("⛔", "Gyerekjegyzék letöltése: " + errText(e), true); }
       const first = !gotData; gotData = true; if (lastError && /olvas|Letölt/.test(lastError)) lastError = null;
       log("⬇️", `${first ? "Adatok letöltve" : "Letöltés"}${why ? ` (${why})` : ""}: ${Object.keys(users || {}).length} játékos${changed ? `, ${changed} frissült` : ""} · ${kb(total)}`);
       if (changed) api.refresh();
@@ -484,7 +551,7 @@ export function createCloud(api) {
     lastDevPush = Date.now();
     const m = monthKey(), up = { name: dev.name, nameUpd: dev.nameUpd, model: guessName(), firstSeen: dev.firstSeen, lastSeen: Date.now(), syncMode: mode(), [`traffic/${m}`]: dev.traffic(m) };
     // a hozzárendelést csak akkor írjuk, ha a helyi frissebb (a szülő egy másik eszközön is módosíthatta)
-    if (dev.kidsUpd && dev.kidsUpd >= ((remoteDev && remoteDev.kidsUpd) || 0)) { up.kids = dev.kids; up.kidsUpd = dev.kidsUpd; }
+    if (!api.profiles && dev.kidsUpd && dev.kidsUpd >= ((remoteDev && remoteDev.kidsUpd) || 0)) { up.kids = dev.kids; up.kidsUpd = dev.kidsUpd; }
     if (remoteDev && (remoteDev.nameUpd || 0) > (dev.nameUpd || 0)) { delete up.name; delete up.nameUpd; }
     // csak a változás megy fel: ami a felhőben már ugyanígy van (név, típus, első használat, mód…), az nem
     if (remoteDev) Object.keys(up).forEach(k => { if (k !== "lastSeen" && !k.startsWith("traffic/") && stable(remoteDev[k] ?? null) === stable(clean(up[k]) ?? null)) delete up[k]; });
@@ -506,7 +573,10 @@ export function createCloud(api) {
   }
   function removeDevice(id) {
     if (!ready()) return Promise.resolve(false);
-    return op("eszköz törlése", () => fb.remove(fb.ref(db, `${appPath()}/devices/${id}`))).then(() => true, () => false);
+    // a közös jegyzékből (families/{fam}/devices) is kikerül, ha van; app nélkül a két út ugyanaz
+    const rel = APP ? `apps/${APP}/` : "", rm = { [`${rel}devices/${id}`]: null };
+    if (api.profiles) rm[`devices/${id}`] = null;
+    return op("eszköz törlése", () => fb.update(fb.ref(db, famPath()), rm)).then(() => true, () => false);
   }
 
   // ---- Mód szerinti pillanatok ----
@@ -570,7 +640,7 @@ export function createCloud(api) {
 
   return {
     init, signIn, signOut, createFamily, addMember, removeMember, members, queue, flush, pushSettings, pushParent, fetchParent, markDeleted, reconnect, status,
-    checkpoint, setMode, fetchLogs, fetchDevices, updateDevice, removeDevice, pushDevice, storageEstimate,
+    checkpoint, setMode, fetchLogs, fetchDevices, updateDevice, removeDevice, pushDevice, storageEstimate, pullProfiles, pushProfiles, claimKidName,
     get mode() { return mode(); }, get paused() { return paused; },
     get events() { return events.slice(); }, get pendingCount() { return pending.size; }, get familyCode() { return fam(); },
     get configured() { return configured; }, get user() { return user; }, get member() { return member; }, get ready() { return ready(); }, get note() { return note; }, set note(v) { note = v; },

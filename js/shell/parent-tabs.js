@@ -194,6 +194,7 @@ export function parentTabs(app) {
       const acts = el("span", "rw-acts");
       acts.append(btn("ghost", "✏️ Átnevezés", async () => { if (await app.renameUser(x.name)) ctx.redraw(); }));
       acts.append(btn("ghost danger", "🗑️ Törlés", async () => { if (await app.deleteUser(x.name)) ctx.redraw(); }));
+      if (x.kidId) acts.append(btn("ghost danger", "🌐 Törlés mindenhol", async () => { if (await app.deleteKidEverywhere(x.name)) ctx.redraw(); }));
       row.append(acts); box.append(row);
     });
     const r = el("div", "form-row");
@@ -203,9 +204,10 @@ export function parentTabs(app) {
     // Eszközök: ki játszik melyik eszközön
     box.append(el("h4", "psub", "📱 Eszközök – ki játszik rajtuk?"));
     loadDevices(ctx);
-    const list = devs ? devs.list : [{ id: app.device.id, name: app.device.name, model: "", lastSeen: Date.now(), kids: app.device.kids, syncMode: app.device.syncMode, me: true }];
+    const kidUsers = users.filter(x => x.kidId);   // az eszköz-hozzárendelés a közös gyerek-azonosítón (kidId) alapul
+    const list = devs ? devs.list : [{ id: app.device.id, name: app.device.name, model: "", lastSeen: Date.now(), kids: null, syncMode: app.device.syncMode, me: true }];
     const wrap = el("div", "devwrap"), tb = el("table", "devtable");
-    tb.innerHTML = `<thead><tr><th>Eszköz</th><th>Utoljára</th>${users.map(u => `<th class="c" title="${escHtml(u.name)}">${u.avatar}<br><span class="small">${escHtml(u.name)}</span></th>`).join("")}<th></th></tr></thead>`;
+    tb.innerHTML = `<thead><tr><th>Eszköz</th><th>Utoljára</th>${kidUsers.map(u => `<th class="c" title="${escHtml(u.name)}">${u.avatar}<br><span class="small">${escHtml(u.name)}</span></th>`).join("")}<th></th></tr></thead>`;
     const body = el("tbody");
     list.forEach(d => {
       const tr = el("tr", d.me ? "me" : "");
@@ -215,12 +217,12 @@ export function parentTabs(app) {
       name.addEventListener("change", () => app.renameDevice(d.id, name.value).then(ok => { if (ok) { toast("✅ Átnevezve"); devAt = 0; } }));
       td0.append(name, el("div", "soft small", `${d.me ? "<b>ez az eszköz</b>" : escHtml(d.model || "")}${old ? ' · <span class="tag-old">régi</span>' : ""}`));
       tr.append(td0, el("td", "small", seen(d.lastSeen)));
-      users.forEach(u => {
+      kidUsers.forEach(u => {
         const td = el("td", "c"), cb = el("input"); cb.type = "checkbox";
-        cb.checked = !!(d.kids && d.kids.includes(u.id));
+        cb.checked = !!(d.kids && d.kids.includes(u.kidId));
         cb.setAttribute("aria-label", `${u.name} játszhat ezen: ${d.name}`);
         cb.addEventListener("change", () => {
-          const k = new Set(d.kids || []); if (cb.checked) k.add(u.id); else k.delete(u.id);
+          const k = new Set(d.kids || []); if (cb.checked) k.add(u.kidId); else k.delete(u.kidId);
           d.kids = k.size ? [...k] : null;
           app.setDeviceKids(d.id, d.kids).then(ok => toast(ok ? "✅ Elmentve" : "💾 Ezen az eszközön elmentve – a felhőbe a következő szinkronkor kerül"));
         });

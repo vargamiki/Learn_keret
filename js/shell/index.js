@@ -12,7 +12,8 @@ import { settingsDefs } from "./settings-defs.js";
 import { normUser } from "./user.js";
 import { show, refreshAll, renderTop, renderHome } from "./home.js";
 import { startMission, goHome, homeKeys, round, debugShow } from "./play.js";
-import { newPlayer, onUserClick, openGear, enforceDevice, maybeAskDevice, onDeviceRemote } from "./players.js";
+import { newPlayer, onUserClick, openGear, enforceDevice, maybeAskDevice, onProfiles } from "./players.js";
+import { store as profileStore, ensureDevicePlayers } from "./profile-sync.js";
 import { openCollection } from "./collection.js";
 import { checkHolidays } from "./holidays.js";
 import { maybeWeekly } from "./weekly-ui.js";
@@ -54,9 +55,10 @@ export function startShell({ game, pack }) {
   C.device = createDevice(C.storeKey);
   C.cloud = createCloud({
     config: game.firebase, app: game.cloudApp, state: () => C.state, persist, normUser: normMig, device: C.device, storeKey: C.storeKey,
-    onDevice: onDeviceRemote,
+    profiles: profileStore, onProfiles,
     refresh: () => {
       M.family(C.state);
+      ensureDevicePlayers();   // az eszköz gyerekei: ami az appban még nincs, létrejön
       if (!C.state.users[C.state.current]) C.state.current = Object.keys(C.state.users)[0] || "";
       enforceDevice(); applyPrefs(); refreshAll(); maybeAskDevice();
       // a nyitott ⚙️ ablakot is frissítjük, kivéve ha a szülő épp egy mezőben gépel
@@ -91,6 +93,7 @@ export function startShell({ game, pack }) {
   if (location.hash === "#debug") window.__urk = { S: round, state: () => C.state, show: (topic, sub, level) => debugShow({ topic, sub, level }), C };
 
   // ---- indulás ----
+  ensureDevicePlayers();   // másik appban már beállított eszköznél az első indításkor sem kell semmit felvenni
   if (!st.users[st.current]) st.current = Object.keys(st.users)[0] || "";
   enforceDevice(); applyPrefs();
   show("scr-home"); renderTop(); renderHome();
