@@ -173,6 +173,19 @@ const B = await game("helyesiras");
   ok(server.getAt(`${base}/helyesiras/users/Mari`), "a másik gyerek érintetlen");
 }
 
+// 9) közös gyorsítótár: ha a helyi jegyzék már friss (egy másik app ugyanazon az eredeten beírta), az indulás utáni letöltés akkor is szól az appnak (átnevezés követése)
+{
+  const G = await game("ujrainditott");
+  await G.cloud.pullProfiles();   // a gyorsítótár most már megegyezik a felhővel
+  const seen2 = [];
+  const c2 = createCloud({
+    app: "ujrainditott", state: () => G.state, persist: () => {}, refresh: () => {}, normUser: u => migrateUser(E.normUser(u), G.state), device: G.dev, storeKey: "p_ujrainditott",
+    onDevice: () => {}, firebase: fakeFirebase(server, "szulo@example.com").load, profiles: G.profiles, onProfiles: p => seen2.push(p),
+  });
+  await c2.init(); await waitReady(c2); await c2.pullProfiles();
+  ok(seen2.length >= 1, "friss gyorsítótárnál is meghívódik az onProfiles az első letöltés után");
+}
+
 if (fails) { console.log(`\n${fails} hiba`); process.exit(1); }
 console.log("\nMinden teszt rendben.");
 process.exit(0);

@@ -358,6 +358,7 @@ export function createCloud(api) {
   // ---- Közös gyerekjegyzék (families/{fam}/kids · devices · kidNames): családszintű, nem az app ágán ----
   // A helyi gyorsítótárral időbélyeg szerint összefésüljük; ami helyben újabb vagy hiányzik a felhőből, feltöltjük.
   let remoteProf = null;   // a felhő utolsó ismert állapota (a részleges feltöltéshez)
+  let profSeen = false;    // az első letöltés után mindig szólunk az appnak (a gyorsítótár közös az appok között, így „nem változott” is lehet új az appnak)
   let claims = 0;          // folyamatban lévő névfoglalások: közben a letöltés nem tölt fel (különben a vesztes gyerek felülírhatná a nyertest)
   const profRaw = { kids: undefined, devices: undefined, kidNames: undefined };
   function applyProfiles(raw) {
@@ -366,7 +367,8 @@ export function createCloud(api) {
     const local = api.profiles.load(), merged = mergeProfiles(local, remoteProf);
     merged.migrated = local.migrated;   // a migráció ténye csak helyi (appnként/eszközönként fut)
     const changed = stable(merged) !== stable(local);
-    if (changed) { api.profiles.save(merged); if (api.onProfiles) api.onProfiles(merged); }
+    if (changed) api.profiles.save(merged);
+    if ((changed || !profSeen) && api.onProfiles) { profSeen = true; api.onProfiles(merged); }
     if (!claims && stable(profilesUp(merged)) !== "{}") pushProfiles();
     return changed;
   }
