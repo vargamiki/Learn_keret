@@ -222,3 +222,7 @@ Az első rossz válasz után a jobb oldalon tipp jelenik meg („Nem egészen…
 ## Egyforma betűméret a magyarázatban (1.22.0)
 
 A jobb oldali panel (`.side-body`) minden szövege 20 px: eggyel nagyobb a törzsszövegnél (18 px), és egyforma. Korábban az „A te válaszod” sor (`.yours`) és a „Lehet, hogy itt csúszott el” doboz (`.fb-why`) 15 px-es volt; most öröklik a panel méretét. A visszajelzés címe 24 px, a lépések sorszáma 16 px.
+
+## Közös gyerekprofil (1.23.0)
+
+Egy gyerek, egy profil az appok között: a gyerek **neve** és az **eszköz–gyerek párosítás** közös, a haladás appnként külön marad. Az eszköz tudja, ki játszik rajta, ezért az új app is automatikusan a gyereket indítja. Fájlok: `js/core/profiles.js` (tiszta logika), `js/shell/profile-sync.js` (migráció, automatikus játékos, átnevezés-követés), a közös `learn_device` azonosító (`device.js`), a `kids`/`devices`/`kidNames` szinkron (`cloud.js`). A szülői felületen új a „🌐 Törlés mindenhol” gomb. A migráció additív: a régi `users`/`devices` ágat nem írja át. Az `sw.js` `SHELL` listájába a `js/core/profiles.js` és a `js/shell/profile-sync.js` is kerül. Teszt: `tests/profiles.test.mjs`, `device-kozos`, `profil-felho`, `profil-shell`. Terv: a munkaterület `plans/kozos-profil-terv.md`.
