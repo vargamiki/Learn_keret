@@ -549,6 +549,22 @@ body.dys, body.dys button, body.dys input { font-family: "OpenDyslexic", "Comic 
 .gap-word .gap.wrong { color: var(--bad); border-color: var(--bad); background: var(--badbg); }
 .gap-opts { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
 .gap-inp { max-width: 220px; margin: 8px auto 0; display: block; text-align: center; }
+/* X-es táblázat (answer kind: "table"): soronként egy állítás, oszloponként egy válasz */
+.xtable { border-collapse: collapse; width: 100%; max-width: 760px; }
+.xtable th, .xtable td { border: 2px solid var(--line); }
+.xtable thead th { background: var(--pri-soft); font-size: 15px; line-height: 1.2; padding: 6px 4px; }
+.xtable thead th:not(:first-child) { width: 92px; }
+.xtable tbody th { text-align: left; font-size: 18px; font-weight: 700; padding: 8px 10px; }
+.xtable td { padding: 0; height: 52px; }
+.xcell { display: block; width: 100%; height: 52px; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 28px; font-weight: 900; cursor: pointer; }
+.xcell:focus-visible { outline: 3px solid var(--pri2); outline-offset: -3px; }
+.xcell.wrong { background: var(--badbg); color: var(--bad); box-shadow: inset 0 0 0 3px var(--bad); animation: shake .35s; }
+.xcell.right { background: var(--okbg); color: var(--ok); box-shadow: inset 0 0 0 3px var(--ok); }
+@media (max-width: 520px) {
+  .xtable thead th { font-size: 12px; }
+  .xtable thead th:not(:first-child) { width: 66px; }
+  .xtable tbody th { font-size: 15px; padding: 6px; }
+}
 /* „Miért?” sor jó válasz után (task.rule) */
 .fb-why { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--pri-soft); font-size: inherit; line-height: 1.5; }
 /* 🔊 felolvasó hang választó */

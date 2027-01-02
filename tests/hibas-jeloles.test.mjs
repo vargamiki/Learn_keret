@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../css/style.css", import.meta.url), "utf8");
 const ruleOf = sel => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").some(s => s.trim() === sel)).map(m => m[2]).join(";");
 
-for (const cls of [".typeinp", ".ans-in", ".minp", ".opt", ".gap-word .gap"]) {
+for (const cls of [".typeinp", ".ans-in", ".minp", ".opt", ".gap-word .gap", ".xcell"]) {
   const rule = ruleOf(`${cls}.wrong`);
   assert.match(rule, /background: var\(--badbg\)/, `${cls}.wrong: nincs halványpiros háttere`);
   assert.match(rule, /(border-color: var\(--bad\)|inset 0 0 0 3px var\(--bad\))/, `${cls}.wrong: nincs piros kerete`);

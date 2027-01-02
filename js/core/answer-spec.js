@@ -1,10 +1,11 @@
 // ===== Felületleírás: a feladat kód helyett egy rövid leírást ad, a keret választja hozzá a felületet =====
 // Példa: answer: { kind: "choice", options: ["der", "die", "das"], correct: "die" }
-// Fajták: choice (választós), text (szöveg), number (szám), tiles (Betűkirakó), gap (hiányzó rész egy szóban).
+// Fajták: choice (választós), text (szöveg), number (szám), tiles (Betűkirakó), gap (hiányzó rész egy szóban), table (X-es táblázat).
 // Saját felülethez a task.render marad.
 import { choiceUI, textUI, numberUI } from "./answer-ui.js";
 import { tilesUI } from "./tile-ui.js";
 import { gapUI } from "./gap-ui.js";
+import { tableUI } from "./table-ui.js";
 
 // Magánhangzók a Betűkirakó segítségéhez, ha a tananyag nem ad saját szabályt (magyar és német ékezetekkel)
 const VOWELS = /[aeiouyáéíóöőúüűäàâèêëîïôûù]/i;
@@ -18,6 +19,13 @@ export const GERMAN_KEYS = ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"];
 export const HUNGARIAN_KEYS = ["á", "é", "í", "ó", "ö", "ő", "ú", "ü", "ű"];
 
 const KINDS = {
+  table: s => {
+    const texts = a => Array.isArray(a) && a.every(x => typeof x === "string" && x);
+    if (!texts(s.options) || s.options.length < 2) return "options: legalább 2 elemű szövegtömb szükséges (oszlopok)";
+    if (!texts(s.rows) || !s.rows.length) return "rows: nem üres szövegtömb szükséges (sorok)";
+    if (s.correct !== undefined && (!Array.isArray(s.correct) || s.correct.length !== s.rows.length || s.correct.some(c => !Number.isInteger(c) || c < 0 || c >= s.options.length))) return "correct: soronként egy oszlopsorszám (0-tól)";
+    return null;
+  },
   choice: s => (!Array.isArray(s.options) || s.options.length < 2 ? "options: legalább 2 elemű tömb szükséges" : null),
   text: () => null,
   number: () => null,
@@ -50,6 +58,7 @@ export function renderAnswerSpec(box, io, spec, rng) {
   if (kind === "choice") return choiceUI(box, io, o);
   if (kind === "text") return textUI(box, io, o);
   if (kind === "number") return numberUI(box, io, { read: readNumber, ...o });
+  if (kind === "table") return tableUI(box, io, o);
   if (kind === "gap") return gapUI(box, io, { ...o, start: o.start ?? o.word.indexOf(o.part) });
   return tilesUI(box, io, { clueText: "", isVowel: ch => VOWELS.test(ch), arrange: a => (rng ? rng.shuffle(a) : a), ...o });
 }
